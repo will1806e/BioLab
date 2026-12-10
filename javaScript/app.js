@@ -135,7 +135,11 @@ export async function sessionRequired() {
             const exit = header.querySelector('img');
             const button = element('button', 'Sair', 'sair-conta'); button.type = 'button';
             button.addEventListener('click', async () => {
-                try { await api('logout', {}); location.href = 'login.html'; }
+                try {
+                    await api('logout', {});
+                    flashMessage('Você saiu da sua conta.');
+                    location.href = 'login.html';
+                }
                 catch (error) { message(error.message, 'error'); }
             });
             header.replaceChildren(document.createTextNode(`${user.cargo} | ${user.nome} `), button);

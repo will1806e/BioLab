@@ -81,6 +81,7 @@ levelSelect.addEventListener('change', async () => {
         series.nivel_visual = result.nivel_visual;
         chart.destroy();
         draw(series);
+        message('Nível de visualização atualizado.', 'success');
     } catch (error) {
         levelSelect.value = String(series.nivel_visual);
         message(error.message, 'error');
