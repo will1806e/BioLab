@@ -1,22 +1,87 @@
 // Utilitários compartilhados. Cada HTML importa seu próprio módulo de página.
+const pendingLoads = new Map();
+let nextLoadId = 0;
+let navigationPending = false;
+let loadingTimer;
+const loadingScreen = document.createElement('div');
+loadingScreen.id = 'app-loading';
+loadingScreen.className = 'app-loading';
+loadingScreen.hidden = true;
+loadingScreen.setAttribute('role', 'status');
+loadingScreen.setAttribute('aria-live', 'polite');
+loadingScreen.setAttribute('aria-atomic', 'true');
+loadingScreen.innerHTML = '<div class="app-loading__card"><span class="app-loading__spinner" aria-hidden="true"></span><strong>BioLab</strong><span class="app-loading__label">Carregando…</span></div>';
+document.body.append(loadingScreen);
+
+function refreshLoading() {
+    clearTimeout(loadingTimer);
+    const active = [...pendingLoads.values()];
+    const label = active.find(item => item.mutation)?.label || active.at(-1)?.label || 'Abrindo página…';
+    loadingScreen.querySelector('.app-loading__label').textContent = label;
+    if (!active.length && !navigationPending) {
+        loadingScreen.hidden = true;
+        document.body.removeAttribute('aria-busy');
+        return;
+    }
+    document.body.setAttribute('aria-busy', 'true');
+    loadingTimer = setTimeout(() => { loadingScreen.hidden = false; }, 140);
+}
+
+function loadingLabel(path, mutation) {
+    if (mutation) {
+        if (path.includes('equipamentos')) return 'Cadastrando equipamento…';
+        if (path.includes('lotes')) return 'Salvando lote…';
+        if (path.includes('analitos')) return 'Salvando analito…';
+        if (path.includes('corridas/importar')) return 'Importando arquivo CSV…';
+        if (path.includes('corridas')) return 'Registrando corrida…';
+        if (path.includes('login')) return 'Entrando na conta…';
+        if (path.includes('cadastro')) return 'Criando cadastro…';
+        return 'Salvando informações…';
+    }
+    if (path.includes('sessao')) return 'Verificando acesso…';
+    if (path.includes('series')) return 'Carregando gráfico…';
+    if (path.includes('equipamentos')) return 'Carregando equipamentos…';
+    if (path.includes('lotes')) return 'Carregando lotes…';
+    if (path.includes('corridas')) return 'Carregando corridas…';
+    return 'Carregando dados…';
+}
+
+document.addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target || link.hasAttribute('download')) return;
+    const destination = new URL(link.href, location.href);
+    if (destination.origin !== location.origin || destination.pathname === location.pathname) return;
+    navigationPending = true;
+    refreshLoading();
+});
+
 export async function api(path, data) {
-    const response = await fetch(`/api/${path}`, {
-        credentials: 'same-origin',
-        ...(data === undefined ? {} : {
-            method: 'POST', ...(data instanceof FormData ? {body: data} :
-                {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)})
-        })
-    });
-    const mediaType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    if (mediaType !== 'application/json' && !mediaType.endsWith('+json')) {
-        throw new Error(`A API não retornou JSON (HTTP ${response.status}). Verifique se o servidor da aplicação está em execução.`);
+    const id = ++nextLoadId;
+    const mutation = data !== undefined;
+    pendingLoads.set(id, {mutation, label: loadingLabel(path, mutation)});
+    refreshLoading();
+    try {
+        const response = await fetch(`/api/${path}`, {
+            credentials: 'same-origin',
+            ...(data === undefined ? {} : {
+                method: 'POST', ...(data instanceof FormData ? {body: data} :
+                    {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)})
+            })
+        });
+        const mediaType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+        if (mediaType !== 'application/json' && !mediaType.endsWith('+json')) {
+            throw new Error(`A API não retornou JSON (HTTP ${response.status}). Verifique se o servidor da aplicação está em execução.`);
+        }
+        const payload = await response.json();
+        if (!response.ok) {
+            if (response.status === 401 && !['login', 'sessao'].includes(path)) location.href = 'login.html';
+            throw new Error(payload.error || 'Não foi possível concluir a operação.');
+        }
+        return payload;
+    } finally {
+        pendingLoads.delete(id);
+        refreshLoading();
     }
-    const payload = await response.json();
-    if (!response.ok) {
-        if (response.status === 401 && !['login', 'sessao'].includes(path)) location.href = 'login.html';
-        throw new Error(payload.error || 'Não foi possível concluir a operação.');
-    }
-    return payload;
 }
 
 // textContent impede que nomes cadastrados sejam interpretados como HTML.

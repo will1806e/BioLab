@@ -148,6 +148,46 @@ button, input, select { font: inherit; }
 }
 .app-shell > footer p { margin: 0; }
 
+/* Indica operações demoradas sem esconder a tela inteira do laboratório. */
+.app-loading[hidden] { display: none; }
+.app-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgba(8, 36, 61, .34);
+    backdrop-filter: blur(3px);
+}
+.app-loading__card {
+    display: grid;
+    justify-items: center;
+    gap: .65rem;
+    min-width: 12rem;
+    padding: 1.5rem 2rem;
+    color: var(--navy-950);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+}
+.app-loading__spinner {
+    width: 2.8rem;
+    height: 2.8rem;
+    border: .28rem solid var(--blue-100);
+    border-top-color: var(--blue-700);
+    border-right-color: #55c6d8;
+    border-radius: 50%;
+    animation: biolab-spin .8s linear infinite;
+}
+.app-loading__card strong { color: var(--navy-900); font-size: 1.05rem; }
+.app-loading__label { color: var(--muted); font-size: .9rem; text-align: center; }
+@keyframes biolab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .app-loading__spinner { animation-duration: 2.4s; }
+}
+
 /* Introduções e cartões */
 .page-intro { margin-bottom: 1.5rem; }
 .page-intro > p:first-child, .page-register > main > p:first-child {
