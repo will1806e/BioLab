@@ -20,3 +20,4 @@ section{
     flex-direction: column;
     margin: 0 !important;
 }
+#csv-status { margin: 1rem 0; }

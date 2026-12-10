@@ -1,4 +1,4 @@
-import {api, sessionRequired, element, formatDate, message} from './app.js';
+import {api, sessionRequired, element, formatDate, formatRule, message} from './app.js';
 
 // Lista ocorrências calculadas, incluindo limites de bula em separado de Westgard.
 async function start() {
@@ -8,7 +8,7 @@ async function start() {
     for (const run of runs) {
         const item = element('div');
         item.append(element('h3', `${run.equipamento} · ${run.analito} · ${run.lote}`),
-            element('p', `${formatDate(run.criado_em)} — ${run.status} — ${run.regras.join(', ') || 'Sem violação Westgard'}${run.fora_bula ? ' · Fora da bula' : ''}`));
+            element('p', `${formatDate(run.criado_em)} — ${run.status} — ${run.regras.map(formatRule).join(', ') || 'Sem violação Westgard'}${run.fora_bula ? ' · Fora da bula' : ''}`));
         const link = element('a', 'Ver gráfico'); link.href = `index.html?serie=${run.serie_id}`;
         item.append(link); section.append(item);
     }

@@ -70,7 +70,7 @@
                 </div>
                 <div>
                     <div>
-                        <label for="controle">Material de controle</label>
+                        <label for="controle">Nível de destaque visual</label>
                         <select id="controle" name="controle" required>
                             <option>Nível 1</option>
                             <option selected>Nível 2</option>
@@ -117,15 +117,16 @@
             </form>
         </section>
         <section id="section-csv">
-            <h3>Ou gere um gráfico pronto:</h3><p>Importação CSV pendente da definição do formato da planilha.</p>
-            <form id="formcsv" action="" method="post">
+            <h3>Gerar gráfico a partir de um CSV</h3>
+            <form id="formcsv" method="post" enctype="multipart/form-data">
                 <div class="div-csv">
-                    <label for="lercsv">Inserir planilha:</label>
-                    <input id="lercsv" type="file" disabled name="lercsv">
+                    <label for="lercsv">Arquivo de corridas (.csv)</label>
+                    <input id="lercsv" type="file" accept=".csv,text/csv" name="arquivo" required>
                 </div>
 
-                <div class="form-actions"><input id="botao-csv" disabled type="submit" value="Enviar"></div>
+                <div class="form-actions"><input id="botao-csv" disabled type="submit" value="Gerar gráfico"></div>
             </form>
+            <p id="csv-status" role="status"></p>
         </section>
     </main>
     <footer>

@@ -1,7 +1,8 @@
 """Servidor local BioLab: páginas, sessão e API de controle de qualidade."""
-import json
+import math
 import os
 import secrets
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -12,8 +13,10 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from db import get_db, close_db, init_db, insert_id, DatabaseError, IntegrityError
-from quality import number, evaluate, summary, bula_sd
+from quality import number, classify, summary, bula_sd
 from catalog import catalog, valid_cpf
+from csv_runs import parse_csv
+from run_storage import INSERT_RUN, run_params
 
 ROOT = Path(__file__).resolve().parents[1]
 app = Flask(__name__, static_folder=None)
@@ -62,7 +65,11 @@ def same_origin():
     if request.path.startswith('/api/') and request.method == 'POST':
         if request.headers.get('Origin') not in (None, request.host_url.rstrip('/')):
             return jsonify(error='Origem não permitida.'), 403
-        if not request.is_json:
+        if request.endpoint == 'csv_import':
+            request.max_content_length = 2 * 1024 * 1024
+            if request.mimetype != 'multipart/form-data':
+                return jsonify(error='Envie o arquivo CSV pelo formulário.'), 415
+        elif not request.is_json:
             return jsonify(error='Utilize JSON.'), 415
 
 
@@ -177,15 +184,25 @@ def equipment_create():
 
 SERIES_SQL = 'SELECT s.*, e.nome_equipamento AS equipamento FROM series s JOIN equipamentos e ON e.id=s.equipamento_id '
 RUNS_SQL = ('SELECT c.*, s.equipamento_id, e.nome_equipamento AS equipamento, s.analito, s.lote, s.controle, '
+            's.alvo, s.desvio, s.limite_min, s.limite_max, '
             's.unidade, u.nome_usu AS responsavel, u.funcao AS cargo FROM corridas c JOIN series s ON s.id=c.serie_id '
             'JOIN equipamentos e ON e.id=s.equipamento_id JOIN usuarios u ON u.id=c.usuario_id ')
 
 
-def serialize_run(row):
-    row['regras'] = json.loads(row['regras'])
-    # Instantes são guardados em UTC e enviados com fuso explícito ao navegador.
-    row['criado_em'] = row['criado_em'].replace(tzinfo=timezone.utc).isoformat()
-    return row
+def current_runs(condition='', args=(), since=None):
+    """Apresenta as regras atuais também para medições gravadas por versões anteriores."""
+    rows = query(RUNS_SQL + condition + ' ORDER BY c.criado_em, c.id', args)
+    windows = defaultdict(lambda: deque(maxlen=9))
+    if since is not None:
+        for identifier in {row['serie_id'] for row in rows}:
+            preceding = query('SELECT resultado FROM corridas WHERE serie_id=%s AND criado_em < %s '
+                              'ORDER BY criado_em DESC, id DESC LIMIT 9', (identifier, since))
+            windows[identifier].extend(row['resultado'] for row in reversed(preceding))
+    for row in rows:
+        row.update(classify(windows[row['serie_id']], row['resultado'], row.pop('alvo'), row.pop('desvio'),
+                            row.pop('limite_min'), row.pop('limite_max')))
+        row['criado_em'] = row['criado_em'].replace(tzinfo=timezone.utc).isoformat()
+    return rows
 
 
 @app.get('/api/series')
@@ -217,17 +234,21 @@ def series_detail(identifier):
     if not rows:
         return jsonify(error='Gráfico não encontrado.'), 404
     series = rows[0]
-    runs = [serialize_run(r) for r in query(RUNS_SQL + 'WHERE s.id=%s ORDER BY c.id', (identifier,))]
+    runs = current_runs('WHERE s.id=%s', (identifier,))
+    return jsonify(chart_series(series, runs))
+
+
+def chart_series(series, runs):
     series['corridas'] = runs
     series['estatisticas'] = summary([r['resultado'] for r in runs])
     series['limites'] = [{'sigma': i, 'valor': series['alvo'] + i * series['desvio']} for i in range(-3, 4)]
-    return jsonify(series)
+    return series
 
 
 @app.get('/api/corridas')
 @authenticated
 def runs_list():
-    return jsonify([serialize_run(r) for r in query(RUNS_SQL + 'ORDER BY c.id DESC')])
+    return jsonify(current_runs()[::-1])
 
 
 @app.get('/api/historico-legado')
@@ -251,22 +272,42 @@ def dashboard_summary():
     # O laboratório usa America/Sao_Paulo (UTC-3); armazenamento continua em UTC.
     now = datetime.now(timezone(timedelta(hours=-3)))
     start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).replace(tzinfo=None)
-    counts = query('SELECT status, COUNT(*) AS total FROM corridas WHERE criado_em >= %s GROUP BY status', (start,))
+    counts = Counter(r['status'] for r in current_runs('WHERE c.criado_em >= %s', (start,), since=start))
     return jsonify(equipamentos=query('SELECT COUNT(*) AS n FROM equipamentos WHERE ativo=TRUE')[0]['n'],
-                   hoje={r['status']: r['total'] for r in counts})
+                   hoje=counts)
 
 
 @app.post('/api/corridas')
 @authenticated
 def run_create():
-    data = body()
+    return register_runs(body())
+
+
+@app.post('/api/corridas/csv')
+@authenticated
+def csv_import():
+    if request.form.get('acao') == 'registrar':
+        raise ValueError('O CSV está disponível apenas para visualização temporária.')
+    upload = request.files.get('arquivo')
+    if not upload or not upload.filename.lower().endswith('.csv'):
+        raise ValueError('Selecione um arquivo .csv.')
+    reference, records = parse_csv(upload.read())
+    previous = deque(maxlen=9)
+    runs = [dict(resultado=value, criado_em=instant.replace(tzinfo=timezone.utc).isoformat(),
+                 **classify(previous, value, reference['alvo'], reference['desvio'],
+                            reference['limite_min'], reference['limite_max'])) for instant, value in records]
+    return jsonify(chart_series(dict(reference, nivel_visual=2), runs))
+
+
+def register_runs(data):
     equipment = data.get('equipamento_id')
     if isinstance(equipment, bool) or not str(equipment).isdigit() or int(equipment) <= 0:
         raise ValueError('Selecione um equipamento válido.')
     equipment = int(equipment)
     names = {key: text(data, key, 30 if key == 'unidade' else 100) for key in ('analito', 'lote', 'controle', 'unidade')}
     level = {'Nível 1': 1, 'Nível 2': 2, 'Nível 3': 3}.get(names['controle'])
-    numeric = {key: number(data.get(key), key) for key in ('resultado', 'alvo')}
+    numeric = {'alvo': number(data.get('alvo'), 'alvo')}
+    numeric['resultado'] = number(data.get('resultado'), 'resultado')
     for key in ('limite_min', 'limite_max'):
         numeric[key] = None if data.get(key) in (None, '') else number(data[key], key)
     low, high = numeric['limite_min'], numeric['limite_max']
@@ -314,24 +355,24 @@ def run_create():
                                        'VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
                                        (equipment, names['analito'], names['lote'], names['controle'], names['unidade'],
                                         numeric['alvo'], sd, low, high, lot['id'], analyte['id'], level))
-            if 'desvio' in data and number(data['desvio'], 'desvio') != sd:
+            if 'desvio' in data and not math.isclose(number(data['desvio'], 'desvio'), sd, rel_tol=1e-14):
                 raise ValueError('O DP é definido pela referência da série.')
-            cursor.execute('SELECT resultado FROM corridas WHERE serie_id=%s ORDER BY id DESC LIMIT 9', (identifier,))
-            previous = [r['resultado'] for r in reversed(cursor.fetchall())]
-            result = evaluate(previous, numeric['resultado'], numeric['alvo'], sd)
-            outside = (low is not None and numeric['resultado'] < low) or (high is not None and numeric['resultado'] > high)
-            run_id = insert_id(cursor, 'INSERT INTO corridas (serie_id, usuario_id, criado_em, resultado, z, status, regras, fora_bula) '
-                               'VALUES (%s,%s,%s,%s,%s,%s,%s,%s)',
-                               (identifier, session['usuario']['id'], datetime.now(timezone.utc).replace(tzinfo=None),
-                                numeric['resultado'], result['z'], result['status'], json.dumps(result['regras']), outside))
+            user_id = session['usuario']['id']
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            cursor.execute('SELECT resultado FROM corridas WHERE serie_id=%s ORDER BY criado_em DESC, id DESC LIMIT 9', (identifier,))
+            previous = deque((r['resultado'] for r in reversed(cursor.fetchall())), maxlen=9)
+            result = classify(previous, numeric['resultado'], numeric['alvo'], sd, low, high)
+            run_id = insert_id(cursor, INSERT_RUN, run_params(identifier, user_id, now, numeric['resultado'], result))
+            response = dict(id=run_id, serie_id=identifier, **result)
             cursor.execute('INSERT INTO historico (data_hora,id_equipamento,id_analito,id_lote,id_usuario,status,corrida_id) '
-                           'SELECT criado_em,%s,%s,%s,usuario_id,%s,id FROM corridas WHERE id=%s',
-                           (equipment, analyte['id'], lot['id'], {'Aceito': 'Normal', 'Alerta': 'Alerta', 'Rejeitado': 'Não Conformidade'}[result['status']], run_id))
+                           'SELECT criado_em,%s,%s,%s,usuario_id,CASE status WHEN \'Aceito\' THEN \'Normal\' '
+                           "WHEN 'Alerta' THEN 'Alerta' ELSE 'Não Conformidade' END,id FROM corridas WHERE serie_id=%s AND id=%s",
+                           (equipment, analyte['id'], lot['id'], identifier, run_id))
         db.commit()
     except Exception:
         db.rollback()
         raise
-    return jsonify(id=run_id, serie_id=identifier, fora_bula=outside, **result), 201
+    return jsonify(response), 201
 
 
 if __name__ == '__main__':

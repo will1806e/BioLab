@@ -3,7 +3,8 @@ export async function api(path, data) {
     const response = await fetch(`/api/${path}`, {
         credentials: 'same-origin',
         ...(data === undefined ? {} : {
-            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
+            method: 'POST', ...(data instanceof FormData ? {body: data} :
+                {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)})
         })
     });
     const mediaType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
@@ -61,11 +62,12 @@ export async function sessionRequired() {
 
 export const formatNumber = value => new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 6}).format(value);
 export const formatDate = value => new Date(value).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'});
+export const formatRule = rule => rule.replace('_', ':');
 
 export function statusBadge(run) {
     const css = run.status === 'Aceito' ? 'success' : run.status === 'Rejeitado' ? 'danger' : 'alert';
     const badge = element('span', run.status, `status status--${css}`);
-    badge.title = run.regras.join(', ') || 'Nenhuma regra violada';
+    badge.title = run.regras.map(formatRule).join(', ') || 'Nenhuma regra violada';
     return badge;
 }
 
@@ -79,6 +81,7 @@ export function renderRuns(target, runs, history = false) {
         if (history) values.push(run.responsavel, run.cargo);
         values.forEach(value => row.append(element('td', value)));
         const status = element('td'); status.append(statusBadge(run));
+        if (run.regras.length) status.append(element('small', run.regras.map(formatRule).join(' · '), 'regras-corrida'));
         row.append(status); target.append(row);
     }
     if (!runs.length) {

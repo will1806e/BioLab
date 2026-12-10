@@ -13,8 +13,13 @@ from quality import evaluate, number, summary
     ([104.1], 95, ['1_2s'], 'Alerta'),  # não aplica R_4s entre corridas
     ([103]*3, 103, ['4_1s'], 'Rejeitado'),
     ([97]*3, 97, ['4_1s'], 'Rejeitado'),
-    ([101]*9, 101, ['10x'], 'Rejeitado'),
-    ([99]*9, 99, ['10x'], 'Rejeitado'),
+    ([101]*9, 101, ['7x', '10x'], 'Rejeitado'),
+    ([99]*9, 99, ['7x', '10x'], 'Rejeitado'),
+    ([99]*6, 99, ['7x'], 'Rejeitado'),
+    ([101]*5, 101, [], 'Aceito'),
+    ([97, 98, 99, 100, 101, 102], 103, ['7T'], 'Rejeitado'),
+    ([103, 102, 101, 100, 99, 98], 97, ['7T'], 'Rejeitado'),
+    ([97, 98, 99, 99, 100, 101], 102, [], 'Aceito'),
     ([101]*8+[100], 101, [], 'Aceito'),
     ([103]*2, 103, [], 'Aceito'),
 ])

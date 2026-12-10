@@ -1,4 +1,5 @@
 import {api, sessionRequired, bindForm, message} from './app.js';
+import {enableCsvImport} from './importarCorridas.js';
 
 const form = document.getElementById('form-corrida');
 const fields = {alvo: 'valor-alvo',
@@ -34,6 +35,7 @@ function updateAnalytes() {
 }
 async function start() {
     await sessionRequired();
+    enableCsvImport();
     const [equipment, savedSeries, savedLots] = await Promise.all([api('equipamentos'), api('series'), api('lotes')]);
     series = savedSeries; lots = savedLots;
     form.equipamento.replaceChildren(new Option('Selecione uma máquina', ''));
@@ -58,6 +60,4 @@ async function start() {
         location.href = `index.html?serie=${result.serie_id}`;
     });
 }
-// O novo formulário CSV permanece explicitamente inativo até a definição do formato.
-document.getElementById('formcsv').addEventListener('submit', event => event.preventDefault());
 start().catch(error => message(error.message));

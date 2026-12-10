@@ -89,3 +89,19 @@ def test_concurrent_creation(client):
         results = list(pool.map(send, range(3)))
     assert len({r['serie_id'] for r in results}) == 1
     assert sorted(r['status'] for r in results) == ['Alerta', 'Rejeitado', 'Rejeitado']
+
+
+def test_current_rules_for_older_records(client):
+    from db import get_db
+    equipment = client.post('/api/equipamentos', json={'nome': 'Histórico', 'modelo': 'M', 'numero_serie': 'S'}).json['id']
+    for _ in range(7):
+        response = client.post('/api/corridas', json={**payload(equipment), 'resultado': 101})
+        assert response.status_code == 201
+    # Uma versão anterior não sinalizava a sétima medição do mesmo lado.
+    with get_db().cursor() as cursor:
+        cursor.execute("UPDATE corridas SET status='Aceito', regras='[]' WHERE id=%s", (response.json['id'],))
+    get_db().commit()
+    detail = client.get(f"/api/series/{response.json['serie_id']}").json
+    assert detail['corridas'][-1]['regras'] == ['7x']
+    assert client.get('/api/corridas').json[0]['status'] == 'Rejeitado'
+    assert client.get('/api/resumo').json['hoje'] == {'Aceito': 6, 'Rejeitado': 1}

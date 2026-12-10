@@ -95,9 +95,11 @@
                     <label>Analito<select id="filtro-analito" disabled></select></label>
                 </div>
             </div>
+            <p id="resumo-cv" aria-live="polite" hidden>Coeficiente de variação atual (bias): <strong id="valor-cv"></strong></p>
             <div id="grafico" aria-live="polite">Carregando…</div>
             <div id="grafico-visual" hidden>
-                <label for="nivel-visual">Nível de visualização</label>
+                <label class="controle-bias"><input type="checkbox" id="mostrar-bias" aria-controls="grafico"> Mostrar média observada (bias)</label>
+                <label for="nivel-visual">Destacar contorno dos pontos a partir de</label>
                 <select id="nivel-visual">
                     <option value="1">Nível 1 (±1 DP)</option>
                     <option value="2">Nível 2 (±2 DP)</option>

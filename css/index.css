@@ -10,6 +10,10 @@
 #grafico:has(canvas) { position: relative; height: clamp(320px, 45vh, 480px); }
 #grafico-visual:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
 #grafico-visual label { margin: 0; }
+#resumo-cv { margin: 1rem 0 0; }
+#resumo-cv:not([hidden]) + #grafico { margin-top: .5rem; }
+.controle-bias { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; }
+.controle-bias::after { content: ''; width: 1.6rem; border-top: 3px dotted #75369c; margin-right: .5rem; }
 #nivel-visual { width: auto; padding: .35rem .5rem; }
 .status--warning { color: var(--warning); background: #fff5e6; }
 .page-dashboard main > section:nth-child(3) li.alerta-rejeitado > div:first-child { background: var(--danger); box-shadow: 0 0 0 5px rgba(200, 69, 69, .12); }

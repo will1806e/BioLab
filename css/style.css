@@ -425,3 +425,4 @@ input:disabled { color: #8ba0ae; background: #edf3f6; cursor: not-allowed; }
 .escondido{
     display: none !important;
 }
+.regras-corrida { display: block; margin-top: .3rem; white-space: normal; }
