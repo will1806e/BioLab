@@ -86,17 +86,17 @@ async function start() {
             codigo: values.get('lote'), data_validade: values.get('validade'), fabricante: values.get('fabricante'),
             analitos: values.getAll('analitos').map(Number)
         });
-        close(); await load(); message('Lote salvo.');
+        close(); await load(); message('Lote salvo.', 'success');
     });
     bindForm(analyteForm, async values => {
         const selected = [...lotForm.querySelectorAll('[name="analitos"]:checked')].map(input => Number(input.value));
         const added = await api('analitos', {nome: values.get('analito')});
-        await load(); fillCheckboxes([...selected, added.id]); analyteForm.reset(); message('Analito cadastrado.');
+        await load(); fillCheckboxes([...selected, added.id]); analyteForm.reset(); message('Analito cadastrado.', 'success');
     });
     document.getElementById('botao-deletar').addEventListener('click', () => {
         const name = analyteForm.analito.value.trim().toLocaleLowerCase('pt-BR');
         const item = analytes.find(item => item.nome.toLocaleLowerCase('pt-BR') === name);
-        if (!item) { message('Selecione um analito cadastrado pelo nome.'); return; }
+        if (!item) { message('Selecione um analito cadastrado pelo nome.', 'error'); return; }
         confirmDelete('analitos', item, analytePanel);
     });
     document.getElementById('botao-cancelar').addEventListener('click', () => { pendingDelete = null; if (returnPanel) show(returnPanel); else close(); });
@@ -108,9 +108,9 @@ async function start() {
             const selected = [...lotForm.querySelectorAll('[name="analitos"]:checked')].map(input => Number(input.value));
             await load(); fillCheckboxes(selected); pendingDelete = null;
             if (returnPanel) show(returnPanel); else close();
-            message(result.message);
-        } catch (error) { message(error.message); }
+            message(result.message, 'success');
+        } catch (error) { message(error.message, 'error'); }
         finally { document.getElementById('confirmar-exclusao').disabled = false; }
     });
 }
-start().catch(error => message(error.message));
+start().catch(error => message(error.message, 'error'));

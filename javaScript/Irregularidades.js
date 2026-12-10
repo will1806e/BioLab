@@ -13,4 +13,4 @@ async function start() {
         item.append(link); section.append(item);
     }
 }
-start().catch(error => message(error.message));
+start().catch(error => message(error.message, 'error'));

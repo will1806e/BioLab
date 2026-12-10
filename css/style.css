@@ -150,6 +150,40 @@ button, input, select { font: inherit; }
 
 /* Indica operações demoradas sem esconder a tela inteira do laboratório. */
 .app-loading[hidden] { display: none; }
+.app-notice[hidden] { display: none; }
+.app-notice {
+    position: fixed;
+    top: 1.25rem;
+    right: 1.25rem;
+    z-index: 10001;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    width: min(24rem, calc(100vw - 2rem));
+    padding: .85rem 1rem;
+    color: var(--navy-950);
+    background: #fff;
+    border: 1px solid var(--border);
+    border-left: .3rem solid var(--blue-700);
+    border-radius: .8rem;
+    box-shadow: var(--shadow-md);
+    font-weight: 600;
+}
+.app-notice--success { border-left-color: var(--success); }
+.app-notice--error { border-left-color: var(--danger); }
+.app-notice__icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 1.5rem;
+    height: 1.5rem;
+    color: #fff;
+    background: var(--blue-700);
+    border-radius: 50%;
+    font-weight: 800;
+}
+.app-notice--success .app-notice__icon { background: var(--success); }
+.app-notice--error .app-notice__icon { background: var(--danger); }
+.app-notice__close { margin-left: auto; padding: .1rem .3rem; color: var(--muted); background: none; box-shadow: none; font-size: 1.3rem; }
 .app-loading {
     position: fixed;
     inset: 0;

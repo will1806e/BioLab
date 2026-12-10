@@ -88,4 +88,4 @@ async function start() {
     });
     applyFilters();
 }
-start().catch(error => message(error.message));
+start().catch(error => message(error.message, 'error'));

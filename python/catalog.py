@@ -54,7 +54,7 @@ def conflict(message):
 
 @catalog.get('/analitos')
 def analytes():
-    return jsonify(rows('SELECT * FROM analitos ORDER BY nome'))
+    return jsonify(rows('SELECT * FROM analitos WHERE usuario_id=%s ORDER BY nome', (session['usuario']['id'],)))
 
 
 @catalog.post('/analitos')
@@ -62,7 +62,8 @@ def create_analyte():
     name = field(data(), 'nome')
     try:
         with get_db().cursor() as cursor:
-            identifier = insert_id(cursor, 'INSERT INTO analitos (nome) VALUES (%s)', (name,))
+            identifier = insert_id(cursor, 'INSERT INTO analitos (nome,usuario_id) VALUES (%s,%s)',
+                                   (name, session['usuario']['id']))
         get_db().commit()
     except IntegrityError:
         return conflict('Analito já cadastrado.')
@@ -73,7 +74,8 @@ def create_analyte():
 def delete_analyte(identifier):
     try:
         with get_db().cursor() as cursor:
-            cursor.execute('SELECT id FROM analitos WHERE id=%s FOR UPDATE', (identifier,))
+            cursor.execute('SELECT id FROM analitos WHERE id=%s AND usuario_id=%s FOR UPDATE',
+                           (identifier, session['usuario']['id']))
             if not cursor.fetchone():
                 return jsonify(error='Analito não encontrado.'), 404
             cursor.execute('SELECT id_lote FROM lote_analito WHERE id_analito=%s LIMIT 1', (identifier,))
@@ -91,8 +93,11 @@ def delete_analyte(identifier):
 
 @catalog.get('/lotes')
 def lots():
-    result = rows('SELECT * FROM lotes ORDER BY codigo')
-    associations = rows('SELECT la.id_lote, a.id, a.nome FROM lote_analito la JOIN analitos a ON a.id=la.id_analito ORDER BY a.nome')
+    user_id = session['usuario']['id']
+    result = rows('SELECT * FROM lotes WHERE usuario_id=%s ORDER BY codigo', (user_id,))
+    associations = rows('SELECT la.id_lote, a.id, a.nome FROM lote_analito la '
+                        'JOIN analitos a ON a.id=la.id_analito JOIN lotes l ON l.id=la.id_lote '
+                        'WHERE a.usuario_id=%s AND l.usuario_id=%s ORDER BY a.nome', (user_id, user_id))
     for lot in result:
         lot['data_validade'] = lot['data_validade'].isoformat() if lot['data_validade'] else None
         lot['analitos'] = [{'id': a['id'], 'nome': a['nome']} for a in associations if a['id_lote'] == lot['id']]
@@ -116,7 +121,8 @@ def save_lot(identifier=None):
     try:
         with db.cursor() as cursor:
             if identifier is not None:
-                cursor.execute('SELECT * FROM lotes WHERE id=%s FOR UPDATE', (identifier,))
+                cursor.execute('SELECT * FROM lotes WHERE id=%s AND usuario_id=%s FOR UPDATE',
+                               (identifier, session['usuario']['id']))
                 old = cursor.fetchone()
                 if not old:
                     return jsonify(error='Lote não encontrado.'), 404
@@ -129,11 +135,13 @@ def save_lot(identifier=None):
                 if used and (code != old['codigo'] or not used.issubset(set(ids))):
                     return conflict('Lote utilizado: preserve o código e os analitos vinculados ao histórico.')
             placeholders = ','.join(['%s'] * len(ids))
-            cursor.execute(f'SELECT id FROM analitos WHERE id IN ({placeholders}) ORDER BY id FOR UPDATE', ids)
+            cursor.execute(f'SELECT id FROM analitos WHERE usuario_id=%s AND id IN ({placeholders}) ORDER BY id FOR UPDATE',
+                           (session['usuario']['id'], *ids))
             if len(cursor.fetchall()) != len(ids):
                 raise ValueError('Um dos analitos selecionados não existe mais.')
             if identifier is None:
-                identifier = insert_id(cursor, 'INSERT INTO lotes (codigo,data_validade,fabricante) VALUES (%s,%s,%s)', (code, expiry, manufacturer))
+                identifier = insert_id(cursor, 'INSERT INTO lotes (codigo,data_validade,fabricante,usuario_id) VALUES (%s,%s,%s,%s)',
+                                       (code, expiry, manufacturer, session['usuario']['id']))
             else:
                 cursor.execute('UPDATE lotes SET codigo=%s,data_validade=%s,fabricante=%s WHERE id=%s', (code, expiry, manufacturer, identifier))
                 cursor.execute('DELETE FROM lote_analito WHERE id_lote=%s', (identifier,))
@@ -152,7 +160,8 @@ def delete_lot(identifier):
     db = get_db()
     try:
         with db.cursor() as cursor:
-            cursor.execute('SELECT id FROM lotes WHERE id=%s FOR UPDATE', (identifier,))
+            cursor.execute('SELECT id FROM lotes WHERE id=%s AND usuario_id=%s FOR UPDATE',
+                           (identifier, session['usuario']['id']))
             if not cursor.fetchone():
                 return jsonify(error='Lote não encontrado.'), 404
             cursor.execute('SELECT id FROM series WHERE id_lote=%s LIMIT 1', (identifier,))

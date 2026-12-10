@@ -1,4 +1,4 @@
-import {api, sessionRequired, bindForm, message} from './app.js';
+import {api, sessionRequired, bindForm, message, flashMessage} from './app.js';
 import {enableCsvImport} from './importarCorridas.js';
 
 const form = document.getElementById('form-corrida');
@@ -57,7 +57,8 @@ async function start() {
         const payload = {controle: data.get('controle'), equipamento_id: data.get('equipamento'), analito: data.get('analito'), lote: data.get('lote'), resultado: data.get('resultado')};
         for (const [key, id] of Object.entries(fields)) payload[key] = data.get(id);
         const result = await api('corridas', payload);
+        flashMessage('Corrida registrada com sucesso.');
         location.href = `index.html?serie=${result.serie_id}`;
     });
 }
-start().catch(error => message(error.message));
+start().catch(error => message(error.message, 'error'));

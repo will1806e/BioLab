@@ -83,7 +83,7 @@ levelSelect.addEventListener('change', async () => {
         draw(series);
     } catch (error) {
         levelSelect.value = String(series.nivel_visual);
-        message(error.message);
+        message(error.message, 'error');
     } finally {
         controls.forEach(control => { control.disabled = false; });
     }
@@ -153,6 +153,7 @@ async function loadSeries(temporary) {
 async function showCsv(data) {
     const series = await api('corridas/csv', data);
     draw(series);
+    message('Gráfico do CSV carregado.', 'success');
 }
 document.querySelector('input[type="button"]').addEventListener('click', () => { location.href = 'registrarCorridas.html'; });
 // Falhas nos indicadores ou no histórico não bloqueiam uma série disponível.
@@ -162,8 +163,8 @@ async function start() {
     if (csv) await showCsv(csv).catch(error => { document.getElementById('grafico').textContent = error.message; });
     await Promise.all([
         loadSeries(Boolean(csv)),
-        loadMetrics().catch(error => message(error.message)),
-        loadRecentRuns().catch(error => message(error.message))
+        loadMetrics().catch(error => message(error.message, 'error')),
+        loadRecentRuns().catch(error => message(error.message, 'error'))
     ]);
 }
 window.addEventListener('pageshow', event => {

@@ -53,8 +53,8 @@ async function start() {
         await api('equipamentos', {nome: data.get('nome-equipamento'), modelo: data.get('modelo'),
             numero_serie: data.get('serie'), observacoes: data.get('observacoes')});
         document.getElementById('novo-equipamento').reset(); close();
-        await load(); message('Equipamento cadastrado.');
+        await load(); message('Equipamento cadastrado.', 'success');
     });
     await load();
 }
-start().catch(error => message(error.message));
+start().catch(error => message(error.message, 'error'));

@@ -92,15 +92,39 @@ export function element(tag, text, className) {
     return node;
 }
 
-export function message(text) {
-    const parent = document.querySelector('[role="dialog"]:not([hidden]):not(.escondido)') || document.querySelector('main');
+let noticeTimer;
+export function message(text, kind = 'info') {
     let node = document.getElementById('mensagem');
     if (!node) {
-        node = element('p'); node.id = 'mensagem'; node.setAttribute('role', 'status');
-        parent.append(node);
+        node = element('div'); node.id = 'mensagem';
+        document.body.append(node);
     }
-    if (node.parentElement !== parent) parent.append(node);
-    node.textContent = text;
+    clearTimeout(noticeTimer);
+    node.className = `app-notice app-notice--${kind}`;
+    node.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    node.replaceChildren();
+    const icon = element('span', kind === 'success' ? '✓' : kind === 'error' ? '!' : 'i', 'app-notice__icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const label = element('span', text);
+    const close = element('button', '×', 'app-notice__close');
+    close.type = 'button'; close.setAttribute('aria-label', 'Fechar aviso');
+    close.addEventListener('click', () => { node.hidden = true; });
+    node.append(icon, label, close);
+    node.hidden = false;
+    noticeTimer = setTimeout(() => { node.hidden = true; }, 5000);
+}
+
+export function flashMessage(text, kind = 'success') {
+    sessionStorage.setItem('biolab-aviso', JSON.stringify({text, kind}));
+}
+
+const pendingNotice = sessionStorage.getItem('biolab-aviso');
+if (pendingNotice) {
+    sessionStorage.removeItem('biolab-aviso');
+    try {
+        const {text, kind} = JSON.parse(pendingNotice);
+        message(text, kind);
+    } catch { /* Ignora aviso antigo inválido. */ }
 }
 
 export async function sessionRequired() {
@@ -112,14 +136,14 @@ export async function sessionRequired() {
             const button = element('button', 'Sair', 'sair-conta'); button.type = 'button';
             button.addEventListener('click', async () => {
                 try { await api('logout', {}); location.href = 'login.html'; }
-                catch (error) { message(error.message); }
+                catch (error) { message(error.message, 'error'); }
             });
             header.replaceChildren(document.createTextNode(`${user.cargo} | ${user.nome} `), button);
             if (exit) { button.replaceChildren(exit); button.setAttribute('aria-label', 'Sair da conta'); }
         }
         return user;
     } catch (error) {
-        message(error.message);
+        message(error.message, 'error');
         if (error.message.includes('Entre na sua conta')) location.href = 'login.html';
         throw error;
     }
@@ -163,9 +187,8 @@ export function bindForm(form, handler) {
         if (busy) return;
         busy = true;
         const button = form.querySelector('[type="submit"]'); button.disabled = true;
-        message('Processando…');
         try { await handler(new FormData(form)); }
-        catch (error) { message(error.message); }
+        catch (error) { message(error.message, 'error'); }
         finally { busy = false; button.disabled = false; }
     });
 }

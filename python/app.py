@@ -159,7 +159,8 @@ def logout():
 @authenticated
 def equipment_list():
     return jsonify(query('SELECT e.*, e.nome_equipamento AS nome, COUNT(DISTINCT s.analito) AS analitos FROM equipamentos e '
-                         'LEFT JOIN series s ON s.equipamento_id=e.id GROUP BY e.id ORDER BY e.nome_equipamento'))
+                         'LEFT JOIN series s ON s.equipamento_id=e.id WHERE e.usuario_id=%s '
+                         'GROUP BY e.id ORDER BY e.nome_equipamento', (session['usuario']['id'],)))
 
 
 @app.post('/api/equipamentos')
@@ -174,7 +175,7 @@ def equipment_create():
         raise ValueError('Observações: máximo de 500 caracteres.')
     try:
         with get_db().cursor() as cursor:
-            identifier = insert_id(cursor, 'INSERT INTO equipamentos (nome_equipamento, modelo, numero_serie, observacoes) VALUES (%s,%s,%s,%s)', (name, model, serial, notes))
+            identifier = insert_id(cursor, 'INSERT INTO equipamentos (nome_equipamento, modelo, numero_serie, observacoes, usuario_id) VALUES (%s,%s,%s,%s,%s)', (name, model, serial, notes, session['usuario']['id']))
         get_db().commit()
     except IntegrityError:
         get_db().rollback()
@@ -191,12 +192,15 @@ RUNS_SQL = ('SELECT c.*, s.equipamento_id, e.nome_equipamento AS equipamento, s.
 
 def current_runs(condition='', args=(), since=None):
     """Apresenta as regras atuais também para medições gravadas por versões anteriores."""
-    rows = query(RUNS_SQL + condition + ' ORDER BY c.criado_em, c.id', args)
+    user_id = session['usuario']['id']
+    extra = condition.replace('WHERE ', ' AND ', 1) if condition else ''
+    rows = query(RUNS_SQL + 'WHERE e.usuario_id=%s AND c.usuario_id=%s' + extra +
+                 ' ORDER BY c.criado_em, c.id', (user_id, user_id, *args))
     windows = defaultdict(lambda: deque(maxlen=9))
     if since is not None:
         for identifier in {row['serie_id'] for row in rows}:
-            preceding = query('SELECT resultado FROM corridas WHERE serie_id=%s AND criado_em < %s '
-                              'ORDER BY criado_em DESC, id DESC LIMIT 9', (identifier, since))
+            preceding = query('SELECT resultado FROM corridas WHERE serie_id=%s AND usuario_id=%s AND criado_em < %s '
+                              'ORDER BY criado_em DESC, id DESC LIMIT 9', (identifier, user_id, since))
             windows[identifier].extend(row['resultado'] for row in reversed(preceding))
     for row in rows:
         row.update(classify(windows[row['serie_id']], row['resultado'], row.pop('alvo'), row.pop('desvio'),
@@ -208,7 +212,8 @@ def current_runs(condition='', args=(), since=None):
 @app.get('/api/series')
 @authenticated
 def series_list():
-    return jsonify(query(SERIES_SQL + 'ORDER BY e.nome_equipamento, s.analito, s.lote'))
+    return jsonify(query(SERIES_SQL + 'WHERE e.usuario_id=%s ORDER BY e.nome_equipamento, s.analito, s.lote',
+                         (session['usuario']['id'],)))
 
 
 @app.post('/api/series/<int:identifier>/nivel')
@@ -219,7 +224,8 @@ def set_visual_level(identifier):
         raise ValueError('Selecione Nível 1, Nível 2 ou Nível 3.')
     db = get_db()
     with db.cursor() as cursor:
-        cursor.execute('SELECT id FROM series WHERE id=%s FOR UPDATE', (identifier,))
+        cursor.execute('SELECT s.id FROM series s JOIN equipamentos e ON e.id=s.equipamento_id '
+                       'WHERE s.id=%s AND e.usuario_id=%s FOR UPDATE', (identifier, session['usuario']['id']))
         if cursor.fetchone() is None:
             return jsonify(error='Gráfico não encontrado.'), 404
         cursor.execute('UPDATE series SET nivel_visual=%s WHERE id=%s', (level, identifier))
@@ -230,7 +236,7 @@ def set_visual_level(identifier):
 @app.get('/api/series/<int:identifier>')
 @authenticated
 def series_detail(identifier):
-    rows = query(SERIES_SQL + 'WHERE s.id=%s', (identifier,))
+    rows = query(SERIES_SQL + 'WHERE s.id=%s AND e.usuario_id=%s', (identifier, session['usuario']['id']))
     if not rows:
         return jsonify(error='Gráfico não encontrado.'), 404
     series = rows[0]
@@ -259,7 +265,8 @@ def legacy_history():
                    'u.nome_usu AS responsavel, u.funcao AS cargo FROM historico h '
                    'LEFT JOIN equipamentos e ON e.id=h.id_equipamento LEFT JOIN analitos a ON a.id=h.id_analito '
                    'LEFT JOIN lotes l ON l.id=h.id_lote LEFT JOIN usuarios u ON u.id=h.id_usuario '
-                   'WHERE h.corrida_id IS NULL ORDER BY h.data_hora DESC, h.id DESC')
+                   'WHERE h.corrida_id IS NULL AND h.id_usuario=%s ORDER BY h.data_hora DESC, h.id DESC',
+                   (session['usuario']['id'],))
     for row in result:
         # O SQL legado não especificava fuso: não atribuímos UTC a esses instantes.
         row['data_hora'] = row['data_hora'].isoformat(sep=' ') if row['data_hora'] else None
@@ -273,7 +280,8 @@ def dashboard_summary():
     now = datetime.now(timezone(timedelta(hours=-3)))
     start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).replace(tzinfo=None)
     counts = Counter(r['status'] for r in current_runs('WHERE c.criado_em >= %s', (start,), since=start))
-    return jsonify(equipamentos=query('SELECT COUNT(*) AS n FROM equipamentos WHERE ativo=TRUE')[0]['n'],
+    return jsonify(equipamentos=query('SELECT COUNT(*) AS n FROM equipamentos WHERE ativo=TRUE AND usuario_id=%s',
+                                      (session['usuario']['id'],))[0]['n'],
                    hoje=counts)
 
 
@@ -317,11 +325,13 @@ def register_runs(data):
     try:
         with db.cursor() as cursor:
             # Serializa registros por equipamento, inclusive a criação concorrente da série.
-            cursor.execute('SELECT id FROM equipamentos WHERE id=%s AND ativo=TRUE FOR UPDATE', (equipment,))
+            cursor.execute('SELECT id FROM equipamentos WHERE id=%s AND usuario_id=%s AND ativo=TRUE FOR UPDATE',
+                           (equipment, session['usuario']['id']))
             if not cursor.fetchone():
                 raise ValueError('Equipamento não encontrado ou inativo.')
             # Bloqueia lote e analito durante a gravação para coordenar edições/exclusões.
-            cursor.execute('SELECT * FROM lotes WHERE codigo=%s FOR UPDATE', (names['lote'],))
+            cursor.execute('SELECT * FROM lotes WHERE codigo=%s AND usuario_id=%s FOR UPDATE',
+                           (names['lote'], session['usuario']['id']))
             lot = cursor.fetchone()
             if not lot:
                 raise ValueError('Cadastre o lote antes de registrar a corrida.')
@@ -329,7 +339,8 @@ def register_runs(data):
             if lot['data_validade'] is None or lot['data_validade'] < today:
                 raise ValueError('Lote vencido ou sem validade. Atualize o cadastro em Lotes.')
             cursor.execute('SELECT a.* FROM analitos a JOIN lote_analito la ON la.id_analito=a.id '
-                           'WHERE la.id_lote=%s AND a.nome=%s FOR UPDATE', (lot['id'], names['analito']))
+                           'WHERE la.id_lote=%s AND a.nome=%s AND a.usuario_id=%s FOR UPDATE',
+                           (lot['id'], names['analito'], session['usuario']['id']))
             analyte = cursor.fetchone()
             if not analyte:
                 raise ValueError('O analito não pertence ao lote selecionado.')
@@ -359,7 +370,8 @@ def register_runs(data):
                 raise ValueError('O DP é definido pela referência da série.')
             user_id = session['usuario']['id']
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            cursor.execute('SELECT resultado FROM corridas WHERE serie_id=%s ORDER BY criado_em DESC, id DESC LIMIT 9', (identifier,))
+            cursor.execute('SELECT resultado FROM corridas WHERE serie_id=%s AND usuario_id=%s '
+                           'ORDER BY criado_em DESC, id DESC LIMIT 9', (identifier, user_id))
             previous = deque((r['resultado'] for r in reversed(cursor.fetchall())), maxlen=9)
             result = classify(previous, numeric['resultado'], numeric['alvo'], sd, low, high)
             run_id = insert_id(cursor, INSERT_RUN, run_params(identifier, user_id, now, numeric['resultado'], result))

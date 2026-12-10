@@ -1,10 +1,12 @@
 """Conexão MySQL por requisição e inicialização explícita do esquema."""
 import os
 import re
+from threading import Lock
 from pathlib import Path
 import pymysql
 from flask import g
 from migrations import prepare, finish, columns
+from ownership import ensure_owner_columns
 
 POSTGRES = bool(os.getenv('DATABASE_URL'))
 if POSTGRES:
@@ -35,9 +37,19 @@ def connect(database=True):
         autocommit=False, connect_timeout=5)
 
 
+_owner_lock = Lock()
+_owner_ready = False
+
+
 def get_db():
+    global _owner_ready
     if 'db' not in g:
         g.db = connect()
+        if not _owner_ready:
+            with _owner_lock:
+                if not _owner_ready:
+                    ensure_owner_columns(g.db, POSTGRES)
+                    _owner_ready = True
     return g.db
 
 
